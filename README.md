@@ -27,6 +27,10 @@ python -m http.server 5520
 
 Then open http://localhost:5520.
 
+## Deploy (Vercel)
+
+`vercel.json` deploys the site as plain static files: no framework, no install step, no build step, served from the repo root. `404.html` is used automatically for unknown URLs. If a deploy still tries to run Python, open Project Settings → Build & Development, set **Framework Preset** to **Other**, and redeploy.
+
 ## Before going live
 
 - **Pricing**: plan names, limits and prices are placeholders.
