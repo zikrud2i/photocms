@@ -216,3 +216,5 @@ details.qa .a { padding: 0 20px 18px; color: var(--slate); }
 }
 
 details.qa .a a { color: var(--red-600); font-weight: 600; }
+.foot .foot-credit { color: var(--ink); font-weight: 600; }
+.foot .foot-credit:hover { color: var(--red); }
