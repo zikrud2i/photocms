@@ -1,22 +1,80 @@
-/* PhotoCMS public site: small progressive enhancements. Pages still read fine without JS. */
+/* PhotoCMS public site: small progressive enhancements. Every page still reads fine without JS. */
 (function () {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* Header: divider on scroll + mobile menu */
   const header = $('.site-header');
   const onScroll = () => header && header.classList.toggle('scrolled', window.scrollY > 4);
   window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
   const toggle = $('.nav-toggle'), links = $('.nav-links');
-  if (toggle && links) toggle.addEventListener('click', () => toggle.setAttribute('aria-expanded', links.classList.toggle('open')));
+  if (toggle && links) {
+    const setOpen = (open) => {
+      links.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', open);
+      toggle.setAttribute('aria-label', open ? 'Close main menu' : 'Open main menu');
+    };
+    toggle.addEventListener('click', () => setOpen(!links.classList.contains('open')));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && links.classList.contains('open')) { setOpen(false); toggle.focus(); } });
+  }
+
+  /* Scroll reveal: elements that start below the fold fade up as they enter.
+     Siblings in the same group are staggered slightly so a list reads in order. */
+  if (!reduceMotion) {
+    const groups = ['.section-head', '.steps li', '.feature-list li', '.events li', '.privacy-points li', '.album-teaser > div',
+      '.cta-box', '.usecase', '.principles li', '.maker', '.plans .plan', '.compare-wrap', '.faq-group', '.legal-body section',
+      '.split .sticky > *', '.prose p', '.table-scroll', '.note'];
+    const zoom = ['.mini-book', '.side-photo'];
+    let pending = [];
+    const prep = (el, extra) => {
+      if (el.classList.contains('reveal') || el.getBoundingClientRect().top < window.innerHeight * .92) return;
+      const sibs = [...el.parentElement.children].filter(c => c.matches(el.tagName));
+      el.style.setProperty('--d', Math.min(sibs.indexOf(el), 5) * 80 + 'ms');
+      el.classList.add('reveal'); if (extra) el.classList.add(extra);
+      pending.push(el);
+    };
+    groups.forEach(sel => $$(sel).forEach(el => prep(el)));
+    zoom.forEach(sel => $$(sel).forEach(el => prep(el, 'reveal-zoom')));
+    // Reveal anything whose top has come above 90% of the viewport, including elements the
+    // reader jumped past (anchor links, fast scrolling), so content can never stay hidden.
+    let last = 0, timer = 0;
+    const check = () => {
+      last = Date.now(); timer = 0;
+      const line = window.innerHeight * .9;
+      pending = pending.filter(el => { if (el.getBoundingClientRect().top < line) { el.classList.add('in'); return false; } return true; });
+      if (!pending.length) { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); }
+    };
+    // Throttled to one check every 60ms, with a trailing check so the final position is always handled
+    const onScroll = () => { if (Date.now() - last > 60) check(); else if (!timer) timer = setTimeout(check, 60); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    check();
+  }
 
   $$('[data-year]').forEach(el => el.textContent = new Date().getFullYear());
 
-  /* Hero phone: start the selfie -> results loop once the images are in */
-  const phone = $('.phone');
+  /* Hero: phone loop (selfie -> flash -> results). While the phone shows results, the contact sheet marks the matched frames. */
+  const phone = $('.phone'), stage = $('.sheet-stage');
   if (phone) {
+    const caption = stage && $('[data-sheet-caption]', stage);
+    const setMatched = (on) => {
+      stage.classList.toggle('matched', on);
+      if (caption) caption.textContent = on ? caption.dataset.on : caption.dataset.off;
+    };
     const imgs = $$('img', phone);
-    Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => phone.classList.add('play'));
+    Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => {
+      if (reduceMotion) { if (stage) setMatched(true); return; }
+      phone.classList.add('play');
+      if (!stage) return;
+      const results = $('.results', phone), started = performance.now();
+      setInterval(() => {
+        const anim = results.getAnimations ? results.getAnimations()[0] : null;
+        const t = ((anim && anim.currentTime != null ? anim.currentTime : performance.now() - started) % 8000) / 8000;
+        const on = t > .4 && t < .93;
+        if (on !== stage.classList.contains('matched')) setMatched(on);
+      }, 150);
+    });
   }
 
   /* Pricing: monthly / yearly */
@@ -33,6 +91,7 @@
   /* FAQ search */
   const faqInput = $('#faq-search');
   if (faqInput) {
+    const empty = $('.faq-empty');
     faqInput.addEventListener('input', () => {
       const q = faqInput.value.trim().toLowerCase();
       let shown = 0;
@@ -42,7 +101,7 @@
         if (q && hit) d.open = true;
       });
       $$('.faq-group').forEach(g => { g.hidden = !$$('details.qa', g).some(d => !d.hidden); });
-      $('.faq-empty').style.display = shown ? 'none' : 'block';
+      empty.style.display = shown ? 'none' : 'block';
     });
   }
 
@@ -51,7 +110,8 @@
   if (album) {
     const photos = JSON.parse(album.dataset.photos);
     const title = album.dataset.title;
-    const img = (seed) => `https://picsum.photos/seed/${seed}/700/880`;
+    // Sample album photos are Unsplash photo ids; real albums will come from GET /v1/e-album-preview/{token}
+    const img = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=700&h=880&q=75`;
     const pages = [{ cover: true }, ...photos.map(s => ({ seed: s })), { end: true }];
     const totalSpreads = Math.ceil((pages.length + 1) / 2);
     const book = $('.book', album), label = $('[data-pageno]', album);
@@ -69,14 +129,13 @@
       const [l, r] = pagesOf(spread);
       book.innerHTML = `<div class="spread">${pageHtml(l)}${pageHtml(r)}</div>`;
       prevBtn.disabled = spread === 0; nextBtn.disabled = spread >= totalSpreads - 1;
-      label.textContent = spread === 0 ? 'Cover' : `Pages ${spread * 2 - 1}–${Math.min(spread * 2, pages.length - 1)}`;
+      label.textContent = spread === 0 ? 'Cover' : `Pages ${spread * 2 - 1}–${Math.min(spread * 2, pages.length - 1)} of ${pages.length - 1}`;
     };
     const face = (p) => p && p.seed ? `<img src="${img(p.seed)}" alt="">` : pageHtml(p);
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const turn = (dir) => {
       const target = spread + dir;
       if (busy || target < 0 || target >= totalSpreads) return;
-      if (reduce) { spread = target; return draw(); }
+      if (reduceMotion) { spread = target; return draw(); }
       busy = true;
       const [cl, cr] = pagesOf(spread), [nl, nr] = pagesOf(target);
       book.innerHTML = `<div class="spread">${dir > 0 ? pageHtml(cl) + pageHtml(nr) : pageHtml(nl) + pageHtml(cr)}</div>
